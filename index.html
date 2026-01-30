@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Vision - Call Center Suite (React)</title>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Tailwind CSS for Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Icons -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+
+    <!-- Custom Config for Tailwind colors -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        gray: { 850: '#1f2937', 900: '#111827', 950: '#030712' },
+                        primary: { 500: '#6366f1', 600: '#4f46e5', 700: '#4338ca' },
+                        accent: { 400: '#22d3ee', 500: '#06b6d4' }
+                    },
+                    animation: {
+                        'pulse-fast': 'pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #111827;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #374151;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #4b5563;
+        }
+
+        /* Glassmorphism Utilities */
+        .glass {
+            background: rgba(31, 41, 55, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background-color: #030712;
+            /* Gray 950 */
+            color: #f3f4f6;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+
+        /**
+         * MOCK NODE.JS BACKEND & DATABASE
+         * Simulates API calls, Database latency, and WebSocket events
+         */
+        const MockBackend = {
+            initialData: [
+                { id: 1001, source: "+1 (555) 012-3456", destination: "Support Queue", agent: "Alice", status: "completed", duration: 245, recording: "rec_1001.mp3", timestamp: "2023-10-27T09:30:00" },
+                { id: 1002, source: "+1 (555) 987-6543", destination: "Sales", agent: "Bob", status: "missed", duration: 0, recording: null, timestamp: "2023-10-27T09:45:00" },
+                { id: 1003, source: "+1 (555) 456-7890", destination: "Support Queue", agent: "Alice", status: "completed", duration: 89, recording: "rec_1003.mp3", timestamp: "2023-10-27T10:15:00" },
+                { id: 1004, source: "Unknown", destination: "General", agent: "System", status: "missed", duration: 0, recording: null, timestamp: "2023-10-27T10:45:00" },
+                { id: 1005, source: "+1 (555) 222-3333", destination: "Billing", agent: "Charlie", status: "in-progress", duration: 12, recording: null, timestamp: "2023-10-27T11:00:00" },
+            ],
+
+            // Simulate GET /api/cdr
+            async fetchCDR() {
+                return new Promise(resolve => {
+                    setTimeout(() => resolve([...this.initialData]), 400); // Network latency
+                });
+            },
+
+            // Simulate GET /api/stats
+            async fetchStats() {
+                const data = await this.fetchCDR();
+                return {
+                    totalCalls: data.length,
+                    activeCalls: data.filter(c => c.status === 'in-progress').length,
+                    missedCalls: data.filter(c => c.status === 'missed').length,
+                    avgDuration: Math.floor(data.reduce((acc, curr) => acc + curr.duration, 0) / (data.length || 1))
+                };
+            },
+
+            // Simulate WebSocket Socket.io connection
+            subscribeToRealtime(callback) {
+                // Simulate random incoming calls
+                const interval = setInterval(() => {
+                    const shouldRing = Math.random() > 0.8;
+                    if (shouldRing) {
+                        const newCall = {
+                            id: Math.floor(Math.random() * 10000),
+                            source: `+1 (555) ${Math.floor(100 + Math.random() * 900)}-${Math.floor(1000 + Math.random() * 9000)}`,
+                            destination: ["Support", "Sales", "Billing"][Math.floor(Math.random() * 3)],
+                            agent: "Available",
+                            status: "in-progress",
+                            duration: 0,
+                            recording: null,
+                            timestamp: new Date().toISOString()
+                        };
+                        this.initialData.unshift(newCall);
+                        callback(newCall);
+                    }
+                }, 5000); // Random check every 5s
+
+                return () => clearInterval(interval);
+            }
+        };
+
+        /**
+         * ICONS COMPONENT
+         */
+        const Icons = {
+            Dashboard: () => <i className="fas fa-chart-line w-6"></i>,
+            History: () => <i className="fas fa-list w-6"></i>,
+            Recordings: () => <i className="fas fa-microphone-lines w-6"></i>,
+            Phone: () => <i className="fas fa-phone"></i>,
+            PhoneSlash: () => <i className="fas fa-phone-slash"></i>,
+            Microphone: () => <i className="fas fa-microphone"></i>,
+            MicrophoneSlash: () => <i className="fas fa-microphone-slash"></i>,
+            Pause: () => <i className="fas fa-pause"></i>,
+            Play: () => <i className="fas fa-play"></i>,
+            Download: () => <i className="fas fa-download"></i>,
+            Search: () => <i className="fas fa-search"></i>
+        };
+
+        /**
+         * UI COMPONENTS
+         */
+
+        // Reusable Stat Card
+        const StatCard = ({ title, value, icon, colorClass }) => (
+            <div className="bg-gray-800 rounded-xl p-6 border border-gray-700 shadow-lg flex items-center justify-between">
+                <div>
+                    <p className="text-gray-400 text-sm font-medium mb-1">{title}</p>
+                    <h3 className={`text-3xl font-bold ${colorClass}`}>{value}</h3>
+                </div>
+                <div className={`p-3 rounded-lg bg-gray-900 ${colorClass} bg-opacity-20`}>
+                    {icon}
+                </div>
+            </div>
+        );
+
+        // Toast Notification Component
+        const ToastContainer = ({ toasts }) => (
+            <div className="fixed top-4 right-4 z-50 flex flex-col gap-2">
+                {toasts.map(toast => (
+                    <div key={toast.id} className={`glass px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 transform transition-all duration-300 translate-x-0`}>
+                        <div className={`w-2 h-2 rounded-full ${toast.type === 'error' ? 'bg-red-500' : 'bg-green-500'}`}></div>
+                        <span className="text-sm font-medium">{toast.message}</span>
+                    </div>
+                ))}
+            </div>
+        );
+
+        /**
+         * SOFTPHONE WIDGET
+         * Draggable, Interactive 2D Tool
+         */
+        const Softphone = ({ state, onCallAction, onKeyPress, onDrag }) => {
+            const [dragging, setDragging] = React.useState(false);
+            const [rel, setRel] = React.useState({ x: 0, y: 0 });
+
+            const handleMouseDown = (e) => {
+                if (e.button !== 0) return;
+                setDragging(true);
+                setRel({
+                    x: e.clientX - state.pos.x,
+                    y: e.clientY - state.pos.y
+                });
+                e.stopPropagation();
+                e.preventDefault();
+            };
+
+            const handleMouseMove = (e) => {
+                if (!dragging) return;
+                onDrag({
+                    x: e.clientX - rel.x,
+                    y: e.clientY - rel.y
+                });
+            };
+
+            const handleMouseUp = () => setDragging(false);
+
+            React.useEffect(() => {
+                if (dragging) {
+                    document.addEventListener('mousemove', handleMouseMove);
+                    document.addEventListener('mouseup', handleMouseUp);
+                } else {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                }
+                return () => {
+                    document.removeEventListener('mousemove', handleMouseMove);
+                    document.removeEventListener('mouseup', handleMouseUp);
+                };
+            }, [dragging, rel]);
+
+            const formatTime = (sec) => {
+                const m = Math.floor(sec / 60).toString().padStart(2, '0');
+                const s = (sec % 60).toString().padStart(2, '0');
+                return `${m}:${s}`;
+            };
+
+            return (
+                <div
+                    onMouseMove={handleMouseMove}
+                    onMouseUp={handleMouseUp}
+                >
+                    <div
+                        className={`fixed w-80 rounded-2xl shadow-2xl overflow-hidden z-40 flex flex-col transition-shadow duration-300 ${dragging ? 'shadow-primary-500/50 scale-105' : 'shadow-black'}`}
+                        style={{ left: state.pos.x, top: state.pos.y, bottom: 'auto', right: 'auto' }}
+                    >
+                        {/* Header / Drag Handle */}
+                        <div
+                            className="bg-primary-700 px-4 py-3 flex justify-between items-center cursor-grab active:cursor-grabbing select-none"
+                            onMouseDown={handleMouseDown}
+                        >
+                            <div className="flex items-center gap-2">
+                                <div className={`w-2.5 h-2.5 rounded-full ${state.callStatus === 'idle' ? 'bg-green-400' : (state.callStatus === 'incoming' ? 'bg-yellow-400 animate-pulse-fast' : 'bg-red-500')}`}></div>
+                                <span className="font-semibold text-sm tracking-wide">
+                                    {state.callStatus === 'idle' ? 'ONLINE' : (state.callStatus === 'incoming' ? 'INCOMING' : 'IN CALL')}
+                                </span>
+                            </div>
+                            <i className="fas fa-grip-lines text-gray-300"></i>
+                        </div>
+
+                        {/* Display Screen */}
+                        <div className="bg-gray-900 p-6 text-center border-b border-gray-800">
+                            <div className="text-2xl font-mono text-white mb-1 tracking-widest h-8 overflow-hidden">
+                                {state.displayNumber}
+                            </div>
+                            <div className="text-gray-400 text-xs uppercase tracking-widest h-4">
+                                {state.callStatus === 'idle' ? 'Ready to dial' : (state.callStatus === 'incoming' ? 'Incoming Call...' : formatTime(state.timer))}
+                            </div>
+                        </div>
+
+                        {/* Controls */}
+                        <div className="bg-gray-800 p-4">
+                            {state.callStatus === 'idle' ? (
+                                <div className="grid grid-cols-3 gap-3">
+                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9, '*', 0, '#'].map(key => (
+                                        <button
+                                            key={key}
+                                            onClick={() => onKeyPress(key)}
+                                            className="h-12 rounded-full bg-gray-700 hover:bg-gray-600 active:bg-primary-600 text-white font-bold transition-colors text-lg flex flex-col items-center justify-center"
+                                        >
+                                            {key}
+                                        </button>
+                                    ))}
+                                    <button
+                                        onClick={() => onCallAction('dial')}
+                                        className="col-span-3 mt-2 bg-green-500 hover:bg-green-600 text-white py-3 rounded-xl font-bold shadow-lg transition-transform active:scale-95"
+                                    >
+                                        Call Now
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="grid grid-cols-3 gap-4 py-2">
+                                    {state.callStatus === 'incoming' ? (
+                                        <button onClick={() => onCallAction('answer')} className="col-start-2 bg-green-500 hover:bg-green-600 w-16 h-16 rounded-full flex items-center justify-center text-white shadow-lg transition-transform active:scale-95">
+                                            <Icons.Phone />
+                                        </button>
+                                    ) : (
+                                        <>
+                                            <button onClick={() => onCallAction('mute')} className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors ${state.isMuted ? 'bg-red-500 text-white' : 'bg-gray-700 text-gray-300'}`}>
+                                                {state.isMuted ? <Icons.MicrophoneSlash /> : <Icons.Microphone />}
+                                            </button>
+                                            <button onClick={() => onCallAction('hold')} className={`w-14 h-14 rounded-full flex items-center justify-center transition-colors ${state.isOnHold ? 'bg-yellow-500 text-black' : 'bg-gray-700 text-gray-300'}`}>
+                                                <Icons.Pause />
+                                            </button>
+                                        </>
+                                    )}
+                                    <button onClick={() => onCallAction('hangup')} className="bg-red-500 hover:bg-red-600 w-16 h-16 rounded-full flex items-center justify-center text-white shadow-lg transition-transform active:scale-95 col-start-3">
+                                        <Icons.PhoneSlash />
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        /**
+         * MAIN APP COMPONENT
+         */
+        const App = () => {
+            const [view, setView] = React.useState('dashboard'); // dashboard, cdr, recordings
+            const [cdrData, setCdrData] = React.useState([]);
+            const [stats, setStats] = React.useState({});
+            const [loading, setLoading] = React.useState(true);
+            const [searchTerm, setSearchTerm] = React.useState('');
+
+            // Toast State
+            const [toasts, setToasts] = React.useState([]);
+            const addToast = (msg, type = 'info') => {
+                const id = Date.now();
+                setToasts(prev => [...prev, { id, message: msg, type }]);
+                setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000);
+            };
+
+            // Softphone State
+            const [phone, setPhone] = React.useState({
+                status: 'idle', // idle, incoming, connected
+                displayNumber: '',
+                timer: 0,
+                isMuted: false,
+                isOnHold: false,
+                pos: { x: window.innerWidth - 340, y: 100 } // Initial position
+            });
+
+            // --- Effects ---
+
+            // Initial Data Load
+            React.useEffect(() => {
+                const initData = async () => {
+                    const data = await MockBackend.fetchCDR();
+                    const statsData = await MockBackend.fetchStats();
+                    setCdrData(data);
+                    setStats(statsData);
+                    setLoading(false);
+                };
+                initData();
+
+                // Subscribe to Mock Realtime Events
+                const unsubscribe = MockBackend.subscribeToRealtime((newCall) => {
+                    // Update Dashboard Data
+                    setCdrData(prev => [newCall, ...prev]);
+                    setStats(prev => ({
+                        ...prev,
+                        totalCalls: prev.totalCalls + 1,
+                        activeCalls: prev.activeCalls + 1
+                    }));
+
+                    // Trigger Softphone if idle
+                    if (phone.status === 'idle') {
+                        setPhone(prev => ({
+                            ...prev,
+                            status: 'incoming',
+                            displayNumber: newCall.source
+                        }));
+                        addToast(`Incoming call from ${newCall.source}`);
+                    }
+                });
+
+                return unsubscribe;
+            }, []);
+
+            // Softphone Timer
+            React.useEffect(() => {
+                let interval = null;
+                if (phone.status === 'connected' && !phone.isOnHold) {
+                    interval = setInterval(() => {
+                        setPhone(p => ({ ...p, timer: p.timer + 1 }));
+                    }, 1000);
+                } else {
+                    clearInterval(interval);
+                }
+                return () => clearInterval(interval);
+            }, [phone.status, phone.isOnHold]);
+
+            // --- Handlers ---
+
+            const handlePhoneAction = (action) => {
+                if (action === 'dial') {
+                    if (phone.displayNumber.length < 3) {
+                        addToast("Enter a valid number", "error");
+                        return;
+                    }
+                    setPhone(prev => ({ ...prev, status: 'connected', timer: 0 }));
+                    addToast(`Calling ${phone.displayNumber}...`);
+                } else if (action === 'hangup') {
+                    setPhone(prev => ({ ...prev, status: 'idle', displayNumber: '', timer: 0, isMuted: false, isOnHold: false }));
+                    // Update call record in mock DB logic would go here
+                } else if (action === 'answer') {
+                    setPhone(prev => ({ ...prev, status: 'connected', timer: 0 }));
+                } else if (action === 'mute') {
+                    setPhone(p => ({ ...p, isMuted: !p.isMuted }));
+                } else if (action === 'hold') {
+                    setPhone(p => ({ ...p, isOnHold: !p.isOnHold }));
+                }
+            };
+
+            const handlePhoneKeyPress = (key) => {
+                if (phone.displayNumber.length < 15) {
+                    setPhone(p => ({ ...p, displayNumber: p.displayNumber + key }));
+                }
+            };
+
+            const handlePhoneDrag = (newPos) => {
+                setPhone(p => ({ ...p, pos: newPos }));
+            };
+
+            // Filtered Data for CDR
+            const filteredCDR = cdrData.filter(item =>
+                item.source.toLowerCase().includes(searchTerm.toLowerCase()) ||
+                item.destination.toLowerCase().includes(searchTerm.toLowerCase())
+            );
+
+            // --- Render Views ---
+
+            const renderDashboard = () => (
+                <div className="space-y-6 animate-fade-in">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                        <StatCard title="Active Calls" value={stats.activeCalls} icon={<Icons.Phone />} colorClass="text-accent-400" />
+                        <StatCard title="Total Calls" value={stats.totalCalls} icon={<Icons.History />} colorClass="text-primary-500" />
+                        <StatCard title="Missed Calls" value={stats.missedCalls} icon={<Icons.PhoneSlash />} colorClass="text-red-500" />
+                        <StatCard title="Avg Duration" value={`${stats.avgDuration}s`} icon={<i className="fas fa-clock w-6"></i>} colorClass="text-green-500" />
+                    </div>
+
+                    <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden">
+                        <div className="px-6 py-4 border-b border-gray-700 flex justify-between items-center">
+                            <h3 className="font-bold text-lg">Live Activity Feed</h3>
+                            <span className="flex h-3 w-3 relative">
+                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                                <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+                            </span>
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-sm text-gray-400">
+                                <thead className="bg-gray-900 text-gray-200 uppercase text-xs">
+                                    <tr>
+                                        <th className="px-6 py-3">Time</th>
+                                        <th className="px-6 py-3">Caller</th>
+                                        <th className="px-6 py-3">Destination</th>
+                                        <th className="px-6 py-3">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-700">
+                                    {filteredCDR.slice(0, 5).map(call => (
+                                        <tr key={call.id} className="hover:bg-gray-700 transition-colors">
+                                            <td className="px-6 py-4 font-mono">{new Date(call.timestamp).toLocaleTimeString()}</td>
+                                            <td className="px-6 py-4 text-white font-medium">{call.source}</td>
+                                            <td className="px-6 py-4">{call.destination}</td>
+                                            <td className="px-6 py-4">
+                                                <span className={`px-2 py-1 rounded text-xs font-bold ${call.status === 'in-progress' ? 'bg-blue-900 text-blue-300' :
+                                                    call.status === 'completed' ? 'bg-green-900 text-green-300' :
+                                                        'bg-red-900 text-red-300'
+                                                    }`}>
+                                                    {call.status}
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            );
+
+            const renderCDR = () => (
+                <div className="space-y-6 animate-fade-in">
+                    <div className="flex justify-between items-center">
+                        <h2 className="text-2xl font-bold">Call Detail Records</h2>
+                        <div className="relative">
+                            <input
+                                type="text"
+                                placeholder="Search calls..."
+                                className="bg-gray-800 border border-gray-700 text-white rounded-lg pl-10 pr-4 py-2 focus:outline-none focus:border-primary-500 w-64"
+                                value={searchTerm}
+                                onChange={(e) => setSearchTerm(e.target.value)}
+                            />
+                            <div className="absolute left-3 top-3 text-gray-500"><Icons.Search /></div>
+                        </div>
+                    </div>
+
+                    <div className="bg-gray-800 rounded-xl border border-gray-700 overflow-hidden shadow-xl">
+                        <table className="w-full text-left text-sm text-gray-400">
+                            <thead className="bg-gray-900 text-gray-200 uppercase text-xs">
+                                <tr>
+                                    <th className="px-6 py-4">ID</th>
+                                    <th className="px-6 py-4">Date & Time</th>
+                                    <th className="px-6 py-4">Source</th>
+                                    <th className="px-6 py-4">Destination</th>
+                                    <th className="px-6 py-4">Agent</th>
+                                    <th className="px-6 py-4">Status</th>
+                                    <th className="px-6 py-4">Duration</th>
+                                    <th className="px-6 py-4">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-700">
+                                {filteredCDR.map(call => (
+                                    <tr key={call.id} className="hover:bg-gray-700 transition-colors">
+                                        <td className="px-6 py-4 font-mono text-xs">#{call.id}</td>
+                                        <td className="px-6 py-4">{new Date(call.timestamp).toLocaleString()}</td>
+                                        <td className="px-6 py-4 text-white font-medium">{call.source}</td>
+                                        <td className="px-6 py-4">{call.destination}</td>
+                                        <td className="px-6 py-4"><span className="bg-gray-700 px-2 py-1 rounded text-xs">{call.agent}</span></td>
+                                        <td className="px-6 py-4">
+                                            <span className={`px-2 py-1 rounded text-xs font-bold uppercase ${call.status === 'in-progress' ? 'bg-blue-900 text-blue-300 animate-pulse' :
+                                                call.status === 'completed' ? 'bg-green-900 text-green-300' :
+                                                    'bg-red-900 text-red-300'
+                                                }`}>
+                                                {call.status}
+                                            </span>
+                                        </td>
+                                        <td className="px-6 py-4">{call.duration}s</td>
+                                        <td className="px-6 py-4">
+                                            {call.recording && (
+                                                <button className="text-primary-400 hover:text-primary-300"><i className="fas fa-play"></i> Play</button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+
+            const renderRecordings = () => (
+                <div className="space-y-6 animate-fade-in">
+                    <h2 className="text-2xl font-bold">Call Recordings Library</h2>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                        {filteredCDR.filter(c => c.recording).map(call => (
+                            <div key={call.id} className="bg-gray-800 rounded-xl p-5 border border-gray-700 hover:border-primary-500 transition-colors">
+                                <div className="flex justify-between items-start mb-4">
+                                    <div>
+                                        <div className="text-white font-bold">{call.source}</div>
+                                        <div className="text-xs text-gray-500">{call.destination}</div>
+                                    </div>
+                                    <div className="bg-gray-900 p-2 rounded text-gray-400 text-xs">
+                                        {call.duration}s
+                                    </div>
+                                </div>
+                                <div className="bg-gray-900 rounded-lg p-3 mb-4">
+                                    <div className="h-10 flex items-center justify-center text-gray-500 gap-2">
+                                        <i className="fas fa-wave-square"></i> Audio Waveform Visualizer
+                                    </div>
+                                </div>
+                                <div className="flex gap-2">
+                                    <button className="flex-1 bg-primary-600 hover:bg-primary-500 py-2 rounded-lg text-sm font-medium transition-colors">
+                                        <i className="fas fa-play mr-2"></i> Listen
+                                    </button>
+                                    <button className="px-3 bg-gray-700 hover:bg-gray-600 rounded-lg text-gray-300 transition-colors">
+                                        <Icons.Download />
+                                    </button>
+                                </div>
+                            </div>
+                        ))}
+                        {filteredCDR.filter(c => c.recording).length === 0 && (
+                            <div className="col-span-full text-center py-10 text-gray-500">No recordings found.</div>
+                        )}
+                    </div>
+                </div>
+            );
+
+            if (loading) return <div className="h-screen flex items-center justify-center text-primary-500 text-xl">Initializing Smart Vision...</div>;
+
+            return (
+                <div className="flex h-screen overflow-hidden">
+                    {/* Sidebar */}
+                    <aside className="w-64 bg-gray-900 border-r border-gray-800 flex flex-col">
+                        <div className="p-6 flex items-center gap-3">
+                            <div className="w-8 h-8 rounded bg-gradient-to-br from-primary-500 to-accent-500 flex items-center justify-center text-white font-bold">
+                                SV
+                            </div>
+                            <span className="text-xl font-bold tracking-tight text-white">SmartVision</span>
+                        </div>
+
+                        <nav className="flex-1 px-4 space-y-2">
+                            {[
+                                { id: 'dashboard', label: 'Dashboard', icon: Icons.Dashboard },
+                                { id: 'cdr', label: 'Call History', icon: Icons.History },
+                                { id: 'recordings', label: 'Recordings', icon: Icons.Recordings },
+                            ].map(item => (
+                                <button
+                                    key={item.id}
+                                    onClick={() => setView(item.id)}
+                                    className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${view === item.id
+                                        ? 'bg-primary-600 text-white shadow-lg shadow-primary-900/50'
+                                        : 'text-gray-400 hover:bg-gray-800 hover:text-white'
+                                        }`}
+                                >
+                                    <item.icon />
+                                    <span className="font-medium">{item.label}</span>
+                                </button>
+                            ))}
+                        </nav>
+
+                        <div className="p-4 border-t border-gray-800">
+                            <div className="flex items-center gap-3">
+                                <div className="w-10 h-10 rounded-full bg-gray-700 flex items-center justify-center text-gray-300">
+                                    <i className="fas fa-user"></i>
+                                </div>
+                                <div>
+                                    <div className="text-sm font-bold text-white">Admin User</div>
+                                    <div className="text-xs text-green-400">● Online</div>
+                                </div>
+                            </div>
+                        </div>
+                    </aside>
+
+                    {/* Main Content */}
+                    <main className="flex-1 overflow-y-auto bg-gray-950 relative">
+                        <div className="p-8 max-w-7xl mx-auto">
+                            <header className="mb-8">
+                                <h1 className="text-3xl font-bold text-white mb-2 capitalize">{view.replace('-', ' ')}</h1>
+                                <p className="text-gray-400">Real-time Call Center Management System</p>
+                            </header>
+
+                            {view === 'dashboard' && renderDashboard()}
+                            {view === 'cdr' && renderCDR()}
+                            {view === 'recordings' && renderRecordings()}
+                        </div>
+                    </main>
+
+                    {/* Softphone Overlay */}
+                    <Softphone
+                        state={phone}
+                        onCallAction={handlePhoneAction}
+                        onKeyPress={handlePhoneKeyPress}
+                        onDrag={handlePhoneDrag}
+                    />
+
+                    {/* Toast Notifications */}
+                    <ToastContainer toasts={toasts} />
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+
+    </script>
+</body>
+
+</html>
